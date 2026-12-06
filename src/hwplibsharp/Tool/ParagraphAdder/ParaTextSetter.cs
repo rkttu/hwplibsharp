@@ -22,9 +22,12 @@ namespace HwpLib.Tool.ParagraphAdder
         public static void ChangeText(Paragraph p, int startIndex, int endIndex, string text)
         {
             string text2 = ReplaceCRLF(text);
-            DeleteOriginChar(p.Text, startIndex, endIndex);
-            InsertChar(p.Text, startIndex, text2);
-            AdjustParaCharShape(p.CharShape, startIndex, endIndex, text2);
+            if (p.Text is ParaText paraText)
+            {
+                AdjustParaCharShape(p.CharShape, paraText.CharList, startIndex, endIndex + 1, text2.Length);
+                DeleteOriginChar(paraText, startIndex, endIndex);
+                InsertChar(paraText, startIndex, text2);
+            }
             DeleteLineSeg(p);
         }
 
@@ -59,53 +62,51 @@ namespace HwpLib.Tool.ParagraphAdder
             return sb.ToString();
         }
 
-        private static void DeleteOriginChar(ParaText? paraText, int startIndex, int endIndex)
+        private static void DeleteOriginChar(ParaText paraText, int startIndex, int endIndex)
         {
-            if (paraText == null) return;
-
             for (int index = startIndex; index <= endIndex; index++)
             {
                 paraText.RemoveCharAt(startIndex);
             }
         }
 
-        private static void InsertChar(ParaText? paraText, int startIndex, string text)
+        private static void InsertChar(ParaText paraText, int startIndex, string text)
         {
-            if (paraText == null) return;
-
-            int len = text.Length;
-            for (int index = 0; index < len; index++)
+            for (int index = 0; index < text.Length; index++)
             {
-                var ch = new HWPCharNormal
-                {
-                    Code = (short)text[index]
-                };
-                paraText.InsertChar(startIndex + index, ch);
+                paraText.InsertNewNormalChar(startIndex + index).Code = text[index];
             }
         }
 
-        private static void AdjustParaCharShape(ParaCharShape? paraCharShapeInfo, int startIndex, int endIndex, string text)
+        private static void AdjustParaCharShape(ParaCharShape? paraCharShapeInfo, IReadOnlyList<HWPChar> chars,
+            int startIndex, int endIndexExclusive, int replacementLength)
         {
             if (paraCharShapeInfo == null) return;
 
-            int len = text.Length;
-            var list = paraCharShapeInfo.PositionShapeIdPairList;
-            var deleteItems = new List<CharPositionShapeIdPair>();
-
-            foreach (var cpsip in list)
+            // 글자 모양 위치에는 제어 문자가 차지하는 UTF-16 코드 단위도 포함된다.
+            int startPosition = 0;
+            for (int index = 0; index < startIndex; index++)
             {
-                if (cpsip.Position < startIndex)
+                startPosition += chars[index].CharSize;
+            }
+
+            int endPosition = startPosition;
+            for (int index = startIndex; index < endIndexExclusive; index++)
+            {
+                endPosition += chars[index].CharSize;
+            }
+
+            int positionDelta = replacementLength - (endPosition - startPosition);
+            var deleteItems = new List<CharPositionShapeIdPair>();
+            foreach (var cpsip in paraCharShapeInfo.PositionShapeIdPairList)
+            {
+                if (cpsip.Position >= endPosition)
                 {
-                    continue;
+                    cpsip.Position += positionDelta;
                 }
-                else if (cpsip.Position >= startIndex && cpsip.Position <= endIndex)
+                else if (cpsip.Position >= startPosition)
                 {
                     deleteItems.Add(cpsip);
-                }
-                else if (cpsip.Position > endIndex)
-                {
-                    int oldLen = endIndex - startIndex + 1;
-                    cpsip.Position = cpsip.Position + oldLen - len;
                 }
             }
 
