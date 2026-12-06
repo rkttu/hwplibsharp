@@ -1,5 +1,9 @@
 using System.Text;
 using HwpLib.Object.BodyText.Paragraph.Text;
+using HwpLib.Reader;
+using HwpLib.Tool.BlankFileMaker;
+using HwpLib.Tool.TextExtractor;
+using HwpLib.Writer;
 
 namespace HwpLibSharp.Test;
 
@@ -13,6 +17,27 @@ namespace HwpLibSharp.Test;
 [TestClass]
 public class HWPCharNormalSurrogateTest
 {
+    [TestMethod]
+    public void SupplementaryCharacters_SurviveParagraphEditsAndFileRoundTrip()
+    {
+        const string original = "앞\U000F0854끝";
+        const string insertion = "\U0001F600";
+        var file = BlankFileMaker.Make();
+        var text = file.BodyText.SectionList[0].GetParagraph(0).Text!;
+        text.AddString(original);
+
+        int unitsAdded = text.InsertString(text.CharList.Count - 1, insertion);
+        Assert.AreEqual(insertion.Length, unitsAdded);
+
+        using var stream = new MemoryStream();
+        HWPWriter.ToStream(file, stream);
+        stream.Position = 0;
+        var reopened = HWPReader.FromStream(stream);
+
+        var extracted = TextExtractor.Extract(reopened, TextExtractMethod.OnlyMainParagraph);
+        StringAssert.Contains(extracted, original + insertion);
+    }
+
     [TestMethod]
     public void NonBmpCharacter_ShouldRecombineFromSurrogatePair()
     {

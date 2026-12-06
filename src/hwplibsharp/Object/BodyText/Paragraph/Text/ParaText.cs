@@ -175,16 +175,9 @@ namespace HwpLib.Object.BodyText.Paragraph.Text
         /// <param name="str">추가할 문자열</param>
         public void AddString(string str)
         {
-            int len = str.Length;
-            for (int index = 0; index < len; index++)
+            foreach (char codeUnit in str)
             {
-                HWPCharNormal ch = AddNewNormalChar();
-                ch.Code = (short)char.ConvertToUtf32(str, index);
-                // 서로게이트 페어 처리
-                if (char.IsHighSurrogate(str[index]) && index + 1 < len && char.IsLowSurrogate(str[index + 1]))
-                {
-                    index++;
-                }
+                AddNewNormalChar().Code = codeUnit;
             }
             ProcessEndOfParagraph();
         }
@@ -199,16 +192,9 @@ namespace HwpLib.Object.BodyText.Paragraph.Text
         {
             int oldCharSize = GetCharSize();
 
-            int len = str.Length;
-            for (int strIndex = 0, posOffset = 0; strIndex < len; strIndex++, posOffset++)
+            for (int index = 0; index < str.Length; index++)
             {
-                HWPCharNormal ch = InsertNewNormalChar(position + posOffset);
-                ch.Code = (short)char.ConvertToUtf32(str, strIndex);
-                // 서로게이트 페어 처리
-                if (char.IsHighSurrogate(str[strIndex]) && strIndex + 1 < len && char.IsLowSurrogate(str[strIndex + 1]))
-                {
-                    strIndex++;
-                }
+                InsertNewNormalChar(position + index).Code = str[index];
             }
             ProcessEndOfParagraph();
 

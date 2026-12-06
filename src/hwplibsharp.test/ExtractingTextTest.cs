@@ -1,3 +1,5 @@
+using HwpLib.Object;
+using HwpLib.Object.BodyText.Control;
 using HwpLib.Reader;
 using HwpLib.Tool.TextExtractor;
 
@@ -9,6 +11,23 @@ namespace HwpLibSharp.Test;
 [TestClass]
 public class ExtractingTextTest
 {
+    [TestMethod]
+    public void AdditionalText_ExtractsDecodedMainAndSubText()
+    {
+        var file = new HWPFile();
+        var paragraph = file.BodyText.AddNewSection().AddNewParagraph();
+        paragraph.CreateText();
+        paragraph.Text!.AddNewExtendControlChar().Code = 0x17;
+        var control = (ControlAdditionalText)paragraph.AddNewControl(ControlType.AdditionalText)!;
+        var header = control.GetHeader()!;
+        header.MainText.FromUTF16LEString("본문");
+        header.SubText.FromUTF16LEString("덧말");
+
+        var option = new TextExtractOption(TextExtractMethod.InsertControlTextBetweenParagraphText, false);
+        option.SetInsertParaHead(false);
+        Assert.AreEqual("\n본문\n덧말\n", TextExtractor.Extract(file, option));
+    }
+
     [TestMethod]
     [DataRow("blank.hwp")]
     [DataRow("etc.hwp")]
