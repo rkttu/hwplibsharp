@@ -97,17 +97,28 @@ namespace HwpLib.Tool.ParagraphAdder
             }
 
             int positionDelta = replacementLength - (endPosition - startPosition);
+            bool hasEndBoundary = false;
             var deleteItems = new List<CharPositionShapeIdPair>();
             foreach (var cpsip in paraCharShapeInfo.PositionShapeIdPairList)
             {
                 if (cpsip.Position >= endPosition)
                 {
+                    hasEndBoundary |= cpsip.Position == endPosition;
                     cpsip.Position += positionDelta;
                 }
                 else if (cpsip.Position >= startPosition)
                 {
                     deleteItems.Add(cpsip);
                 }
+            }
+
+            // 끝 경계에 별도 모양이 없으면 삭제 범위의 마지막 모양이 뒤쪽에도 적용된다.
+            // 해당 항목을 새 끝 경계로 옮기면 뒤쪽 모양과 항목 순서를 보존할 수 있다.
+            if (endIndexExclusive < chars.Count && !hasEndBoundary && deleteItems.Count > 0)
+            {
+                int lastDeletedIndex = deleteItems.Count - 1;
+                deleteItems[lastDeletedIndex].Position = endPosition + positionDelta;
+                deleteItems.RemoveAt(lastDeletedIndex);
             }
 
             foreach (var cpsip in deleteItems)
