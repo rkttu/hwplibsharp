@@ -11,9 +11,9 @@
 		<Prefer32Bit>false</Prefer32Bit>
 
 		<!-- Version Information -->
-		<Version>1.1.11.2</Version>
-		<AssemblyVersion>1.1.11.2</AssemblyVersion>
-		<FileVersion>1.1.11.2</FileVersion>
+		<Version>1.1.11.3</Version>
+		<AssemblyVersion>1.1.11.3</AssemblyVersion>
+		<FileVersion>1.1.11.3</FileVersion>
 
 		<!-- Package Metadata -->
 		<PackageId>HwpLibSharp</PackageId>

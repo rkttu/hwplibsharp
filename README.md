@@ -212,10 +212,7 @@ foreach (var row in table.RowList)
 using HwpLib.Tool.ObjectFinder;
 
 // 필드 텍스트 읽기
-var fieldTexts = FieldFinder.GetAllClickHereText(
-    hwpFile, 
-    "필드명", 
-    TextExtractMethod.OnlyMainParagraph);
+var fieldTexts = FieldFinder.GetAllClickHereText(hwpFile, "필드명");
 
 // 필드 텍스트 쓰기
 var textList = new List<string> { "값1", "값2", "값3" };
@@ -225,6 +222,9 @@ var result = FieldFinder.SetFieldText(
     "필드명", 
     textList);
 ```
+
+`GetAllClickHereText`는 같은 문단에 있는 누름틀도 나타나는 순서대로 반환합니다.
+내용이 없는 누름틀은 빈 문자열로 포함되며, 이름이 일치하는 누름틀이 없으면 빈 리스트를 반환합니다.
 
 ## 개발자 노트
 
