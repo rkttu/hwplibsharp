@@ -1,7 +1,11 @@
+using HwpLib.Object;
 using HwpLib.Object.BodyText.Control;
+using HwpLib.Object.BodyText.Paragraph;
 using HwpLib.Reader;
+using HwpLib.Tool.BlankFileMaker;
 using HwpLib.Tool.ObjectFinder;
 using HwpLib.Tool.TextExtractor;
+using HwpLib.Writer;
 
 namespace HwpLibSharp.Test;
 
@@ -11,6 +15,77 @@ namespace HwpLibSharp.Test;
 [TestClass]
 public class FindingAllFieldTest
 {
+    [TestMethod]
+    public void GetAllClickHereText_ReturnsSameParagraphOccurrencesInOrder()
+    {
+        var file = MakeClickHereFile();
+
+        CollectionAssert.AreEqual(new[] { "First", "", "Third", "First", "" },
+            FieldFinder.GetAllClickHereText(file, "repeated"));
+    }
+
+    [TestMethod]
+    public void GetAllClickHereText_DistinguishesOtherEmptyAndMissingFields()
+    {
+        var file = MakeClickHereFile();
+
+        CollectionAssert.AreEqual(new[] { "Other" }, FieldFinder.GetAllClickHereText(file, "other"));
+        CollectionAssert.AreEqual(new[] { "" }, FieldFinder.GetAllClickHereText(file, "empty"));
+        Assert.IsEmpty(FieldFinder.GetAllClickHereText(file, "missing"));
+    }
+
+    [TestMethod]
+    public void GetAllClickHereText_PreservesSameParagraphOccurrencesAfterSaveAndRead()
+    {
+        var file = MakeClickHereFile();
+        var path = TestHelper.GetResultPath("result-clickhere-duplicates.hwp");
+        HWPWriter.ToFile(file, path);
+
+        var reopened = HWPReader.FromFile(path);
+
+        CollectionAssert.AreEqual(new[] { "First", "", "Third", "First", "" },
+            FieldFinder.GetAllClickHereText(reopened, "repeated"));
+        CollectionAssert.AreEqual(new[] { "Other" }, FieldFinder.GetAllClickHereText(reopened, "other"));
+        CollectionAssert.AreEqual(new[] { "" }, FieldFinder.GetAllClickHereText(reopened, "empty"));
+        Assert.IsEmpty(FieldFinder.GetAllClickHereText(reopened, "missing"));
+    }
+
+    private static HWPFile MakeClickHereFile()
+    {
+        var file = BlankFileMaker.Make();
+        var paragraph = file.BodyText.SectionList[0].AddNewParagraph();
+        paragraph.CreateText();
+        paragraph.CreateCharShape();
+        paragraph.CharShape!.AddParaCharShape(0, 0);
+
+        AddClickHereField(paragraph, "repeated", "First");
+        AddClickHereField(paragraph, "other", "Other");
+        AddClickHereField(paragraph, "repeated", "");
+        AddClickHereField(paragraph, "repeated", "Third");
+        AddClickHereField(paragraph, "repeated", "First");
+        AddClickHereField(paragraph, "repeated", "");
+        AddClickHereField(paragraph, "empty", "");
+        return file;
+    }
+
+    private static void AddClickHereField(Paragraph paragraph, string name, string value)
+    {
+        var text = paragraph.Text!;
+        var field = (ControlField)paragraph.AddNewControl(ControlType.FIELD_CLICKHERE)!;
+        field.SetName(name);
+
+        text.AddString("[");
+        byte[] fieldControlData = [(byte)'k', (byte)'l', (byte)'c', (byte)'%', 0, 0, 0, 0, 0, 0, 0, 0];
+        var fieldStart = text.AddNewExtendControlChar();
+        fieldStart.Code = 3;
+        fieldStart.SetAddition(fieldControlData);
+        text.AddString(value);
+        var fieldEnd = text.AddNewInlineControlChar();
+        fieldEnd.Code = 4;
+        fieldEnd.SetAddition(fieldControlData);
+        text.AddString("] ");
+    }
+
     [TestMethod]
     public void FindAllClickHereField_ShouldSucceed()
     {

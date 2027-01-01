@@ -119,32 +119,32 @@ namespace HwpLib.Tool.ObjectFinder.ForField
         /// </summary>
         private static void FindStartPosition(Paragraph para, ControlType fieldType, string fieldName, FindPosition findPosition, int paraIndex)
         {
-            ParaText? pt = para.Text;
-            if (pt == null)
+            foreach (int charIndex in FindFieldStartIndices(para, fieldType, fieldName))
+            {
+                findPosition.StartParaIndex = paraIndex;
+                findPosition.StartCharIndex = charIndex;
                 return;
+            }
+        }
+
+        private static IEnumerable<int> FindFieldStartIndices(Paragraph para, ControlType fieldType, string fieldName)
+        {
+            ParaText? pt = para.Text;
+            var controlList = para.ControlList;
+            if (pt == null || controlList == null)
+                yield break;
 
             var charList = pt.CharList;
             int controlIndex = 0;
-            for (int charIndex = 0; charIndex < charList.Count; charIndex++)
+            for (int charIndex = 0; charIndex < charList.Count && controlIndex < controlList.Count; charIndex++)
             {
-                var hwpChar = charList[charIndex];
-                if (hwpChar.Type == HWPCharType.ControlExtend)
+                if (charList[charIndex].Type != HWPCharType.ControlExtend)
+                    continue;
+
+                Control ctrl = controlList[controlIndex++];
+                if (ctrl.Type == fieldType && IsMatchFieldName(ctrl, fieldName))
                 {
-                    var controlList = para.ControlList;
-                    if (controlList != null && controlIndex < controlList.Count)
-                    {
-                        Control ctrl = controlList[controlIndex];
-                        if (ctrl.Type == fieldType)
-                        {
-                            if (IsMatchFieldName(ctrl, fieldName))
-                            {
-                                findPosition.StartParaIndex = paraIndex;
-                                findPosition.StartCharIndex = charIndex;
-                                return;
-                            }
-                        }
-                    }
-                    controlIndex++;
+                    yield return charIndex;
                 }
             }
         }
@@ -163,16 +163,15 @@ namespace HwpLib.Tool.ObjectFinder.ForField
         }
 
         /// <summary>
-        /// 끝 위치를 찾는다.
+        /// 현재 문단에서 끝 위치를 찾고, 열린 내부 필드의 깊이를 반환한다.
         /// </summary>
-        private static void FindEndPosition(Paragraph para, FindPosition findPosition, int paraIndex)
+        private static int FindEndPosition(Paragraph para, FindPosition findPosition, int paraIndex, int depth = 0)
         {
             ParaText? pt = para.Text;
             if (pt == null)
-                return;
+                return depth;
 
             var charList = pt.CharList;
-            int depth = 0;
             int startCharIndex = (paraIndex == findPosition.StartParaIndex) ? findPosition.StartCharIndex + 1 : 0;
 
             for (int charIndex = startCharIndex; charIndex < charList.Count; charIndex++)
@@ -189,14 +188,12 @@ namespace HwpLib.Tool.ObjectFinder.ForField
                     {
                         findPosition.EndParaIndex = paraIndex;
                         findPosition.EndCharIndex = charIndex;
-                        return;
+                        break;
                     }
-                    else
-                    {
-                        depth--;
-                    }
+                    depth--;
                 }
             }
+            return depth;
         }
 
         /// <summary>
@@ -246,32 +243,29 @@ namespace HwpLib.Tool.ObjectFinder.ForField
             if (paraList == null)
                 return;
 
-            FindPosition findPosition = new FindPosition();
-
             int paraCount = paraList.ParagraphCount;
             for (int paraIndex = 0; paraIndex < paraCount; paraIndex++)
             {
                 Para? para = paraList.GetParagraph(paraIndex);
                 if (para == null) continue;
 
-                if (!findPosition.FindStartPosition)
+                foreach (int charIndex in FindFieldStartIndices(para, fieldType, fieldName))
                 {
-                    FindStartPosition(para, fieldType, fieldName, findPosition, paraIndex);
-                }
-
-                if (findPosition.FindStartPosition)
-                {
-                    FindEndPosition(para, findPosition, paraIndex);
-
-                    if (findPosition.FindEndPosition)
+                    var findPosition = new FindPosition { StartParaIndex = paraIndex, StartCharIndex = charIndex };
+                    int depth = 0;
+                    for (int endParaIndex = paraIndex; endParaIndex < paraCount; endParaIndex++)
                     {
-                        StringBuilder sb = new StringBuilder();
-                        AppendText(paraList, sb, findPosition);
-                        if (sb.Length > 0)
+                        Para? endPara = paraList.GetParagraph(endParaIndex);
+                        if (endPara == null) continue;
+
+                        depth = FindEndPosition(endPara, findPosition, endParaIndex, depth);
+                        if (findPosition.FindEndPosition)
                         {
+                            var sb = new StringBuilder();
+                            AppendText(paraList, sb, findPosition);
                             results.Add(sb.ToString());
+                            break;
                         }
-                        findPosition = new FindPosition();
                     }
                 }
 

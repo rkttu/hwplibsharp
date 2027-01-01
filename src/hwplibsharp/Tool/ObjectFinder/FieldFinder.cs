@@ -38,10 +38,11 @@ namespace HwpLib.Tool.ObjectFinder
 
         /// <summary>
         /// 파일 안에 이름이 같은 모든 누름틀 컨트롤(ClickHere 필드)을 찾아 텍스트를 리스트에 추가한다.
+        /// 같은 문단 안의 누름틀도 나타나는 순서대로 반환하며, 내용이 없는 누름틀은 빈 문자열로 포함한다.
         /// </summary>
         /// <param name="hwpFile">한글 파일 객체</param>
         /// <param name="fieldName">필드 이름</param>
-        /// <returns>필드 텍스트 리스트</returns>
+        /// <returns>필드 텍스트 리스트. 일치하는 누름틀이 없으면 빈 리스트를 반환한다.</returns>
         public static List<string> GetAllClickHereText(HWPFile hwpFile, string fieldName/*, TextExtractMethod temInField*/)
         {
             var textList = new List<string>();
