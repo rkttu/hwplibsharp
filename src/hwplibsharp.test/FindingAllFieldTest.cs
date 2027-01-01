@@ -1,4 +1,5 @@
 using HwpLib.Object;
+using HwpLib.Object.BodyText;
 using HwpLib.Object.BodyText.Control;
 using HwpLib.Object.BodyText.Paragraph;
 using HwpLib.Reader;
@@ -50,13 +51,36 @@ public class FindingAllFieldTest
         Assert.IsEmpty(FieldFinder.GetAllClickHereText(reopened, "missing"));
     }
 
+    [TestMethod]
+    public void GetAllClickHereText_ReturnsNestedSpanningFieldAndFollowingOccurrence()
+    {
+        var file = BlankFileMaker.Make();
+        var section = file.BodyText.SectionList[0];
+        var first = AddTextParagraph(section);
+        StartClickHereField(first, "repeated");
+        first.Text!.AddString("Outer ");
+        StartClickHereField(first, "inner");
+        first.Text.AddString("inner");
+
+        var second = AddTextParagraph(section);
+        second.Text!.AddString(" text");
+        EndClickHereField(second);
+        second.Text.AddString(" middle");
+
+        var third = AddTextParagraph(section);
+        third.Text!.AddString(" end");
+        EndClickHereField(third);
+        AddClickHereField(third, "repeated", "Next");
+
+        CollectionAssert.AreEqual(new[] { "Outer inner text middle end", "Next" },
+            FieldFinder.GetAllClickHereText(file, "repeated"));
+        CollectionAssert.AreEqual(new[] { "inner text" }, FieldFinder.GetAllClickHereText(file, "inner"));
+    }
+
     private static HWPFile MakeClickHereFile()
     {
         var file = BlankFileMaker.Make();
-        var paragraph = file.BodyText.SectionList[0].AddNewParagraph();
-        paragraph.CreateText();
-        paragraph.CreateCharShape();
-        paragraph.CharShape!.AddParaCharShape(0, 0);
+        var paragraph = AddTextParagraph(file.BodyText.SectionList[0]);
 
         AddClickHereField(paragraph, "repeated", "First");
         AddClickHereField(paragraph, "other", "Other");
@@ -68,23 +92,44 @@ public class FindingAllFieldTest
         return file;
     }
 
+    private static Paragraph AddTextParagraph(Section section)
+    {
+        var paragraph = section.AddNewParagraph();
+        paragraph.CreateText();
+        paragraph.CreateCharShape();
+        paragraph.CharShape!.AddParaCharShape(0, 0);
+        return paragraph;
+    }
+
     private static void AddClickHereField(Paragraph paragraph, string name, string value)
     {
         var text = paragraph.Text!;
+        text.AddString("[");
+        StartClickHereField(paragraph, name);
+        text.AddString(value);
+        EndClickHereField(paragraph);
+        text.AddString("] ");
+    }
+
+    private static void StartClickHereField(Paragraph paragraph, string name)
+    {
         var field = (ControlField)paragraph.AddNewControl(ControlType.FIELD_CLICKHERE)!;
         field.SetName(name);
 
-        text.AddString("[");
-        byte[] fieldControlData = [(byte)'k', (byte)'l', (byte)'c', (byte)'%', 0, 0, 0, 0, 0, 0, 0, 0];
-        var fieldStart = text.AddNewExtendControlChar();
+        var fieldStart = paragraph.Text!.AddNewExtendControlChar();
         fieldStart.Code = 3;
-        fieldStart.SetAddition(fieldControlData);
-        text.AddString(value);
-        var fieldEnd = text.AddNewInlineControlChar();
-        fieldEnd.Code = 4;
-        fieldEnd.SetAddition(fieldControlData);
-        text.AddString("] ");
+        fieldStart.SetAddition(CreateClickHereControlData());
     }
+
+    private static void EndClickHereField(Paragraph paragraph)
+    {
+        var fieldEnd = paragraph.Text!.AddNewInlineControlChar();
+        fieldEnd.Code = 4;
+        fieldEnd.SetAddition(CreateClickHereControlData());
+    }
+
+    private static byte[] CreateClickHereControlData() =>
+        [(byte)'k', (byte)'l', (byte)'c', (byte)'%', 0, 0, 0, 0, 0, 0, 0, 0];
 
     [TestMethod]
     public void FindAllClickHereField_ShouldSucceed()
