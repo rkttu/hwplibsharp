@@ -117,9 +117,9 @@ namespace HwpLib.Tool.ObjectFinder.ForField
         /// <summary>
         /// 시작 위치를 찾는다.
         /// </summary>
-        private static void FindStartPosition(Paragraph para, ControlType fieldType, string fieldName, FindPosition findPosition, int paraIndex)
+        private static void FindStartPosition(Paragraph para, ControlType fieldType, string fieldName, FindPosition findPosition, int paraIndex, int minCharIndex = 0)
         {
-            foreach (int charIndex in FindFieldStartIndices(para, fieldType, fieldName))
+            foreach (int charIndex in FindFieldStartIndices(para, fieldType, fieldName, minCharIndex))
             {
                 findPosition.StartParaIndex = paraIndex;
                 findPosition.StartCharIndex = charIndex;
@@ -127,7 +127,7 @@ namespace HwpLib.Tool.ObjectFinder.ForField
             }
         }
 
-        private static IEnumerable<int> FindFieldStartIndices(Paragraph para, ControlType fieldType, string fieldName)
+        private static IEnumerable<int> FindFieldStartIndices(Paragraph para, ControlType fieldType, string fieldName, int minCharIndex = 0)
         {
             ParaText? pt = para.Text;
             var controlList = para.ControlList;
@@ -142,7 +142,7 @@ namespace HwpLib.Tool.ObjectFinder.ForField
                     continue;
 
                 Control ctrl = controlList[controlIndex++];
-                if (ctrl.Type == fieldType && IsMatchFieldName(ctrl, fieldName))
+                if (charIndex >= minCharIndex && ctrl.Type == fieldType && IsMatchFieldName(ctrl, fieldName))
                 {
                     yield return charIndex;
                 }
@@ -194,6 +194,22 @@ namespace HwpLib.Tool.ObjectFinder.ForField
                 }
             }
             return depth;
+        }
+
+        private static bool FindFieldEndPosition(IParagraphList paraList, FindPosition findPosition)
+        {
+            int depth = 0;
+            for (int paraIndex = findPosition.StartParaIndex; paraIndex < paraList.ParagraphCount; paraIndex++)
+            {
+                Para? para = paraList.GetParagraph(paraIndex);
+                if (para == null) continue;
+
+                depth = FindEndPosition(para, findPosition, paraIndex, depth);
+                if (findPosition.FindEndPosition)
+                    return true;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -252,20 +268,11 @@ namespace HwpLib.Tool.ObjectFinder.ForField
                 foreach (int charIndex in FindFieldStartIndices(para, fieldType, fieldName))
                 {
                     var findPosition = new FindPosition { StartParaIndex = paraIndex, StartCharIndex = charIndex };
-                    int depth = 0;
-                    for (int endParaIndex = paraIndex; endParaIndex < paraCount; endParaIndex++)
+                    if (FindFieldEndPosition(paraList, findPosition))
                     {
-                        Para? endPara = paraList.GetParagraph(endParaIndex);
-                        if (endPara == null) continue;
-
-                        depth = FindEndPosition(endPara, findPosition, endParaIndex, depth);
-                        if (findPosition.FindEndPosition)
-                        {
-                            var sb = new StringBuilder();
-                            AppendText(paraList, sb, findPosition);
-                            results.Add(sb.ToString());
-                            break;
-                        }
+                        var sb = new StringBuilder();
+                        AppendText(paraList, sb, findPosition);
+                        results.Add(sb.ToString());
                     }
                 }
 
@@ -286,32 +293,30 @@ namespace HwpLib.Tool.ObjectFinder.ForField
             if (paraList == null)
                 return SetFieldResult.InProcess;
 
-            FindPosition findPosition = new FindPosition();
-
-            int paraCount = paraList.ParagraphCount;
-            for (int paraIndex = 0; paraIndex < paraCount; paraIndex++)
+            for (int paraIndex = 0; paraIndex < paraList.ParagraphCount; paraIndex++)
             {
-                Para para = paraList.GetParagraph(paraIndex);
-                if (!findPosition.FindStartPosition)
-                {
-                    FindStartPosition(para, fieldType, fieldName, findPosition, paraIndex);
-                }
+                Para? para = paraList.GetParagraph(paraIndex);
+                if (para == null) continue;
 
-                if (findPosition.FindStartPosition)
+                int nextCharIndex = 0;
+                while (true)
                 {
-                    FindEndPosition(para, findPosition, paraIndex);
+                    var findPosition = new FindPosition();
+                    FindStartPosition(para, fieldType, fieldName, findPosition, paraIndex, nextCharIndex);
+                    if (!findPosition.FindStartPosition)
+                        break;
 
-                    if (findPosition.FindEndPosition)
+                    if (!FindFieldEndPosition(paraList, findPosition))
                     {
-                        if (!ChangeText(paraList, findPosition, textBuffer, out int deletedCount))
-                        {
-                            return SetFieldResult.NotEnoughText;
-                        }
-                        // 삭제된 문단 수만큼 인덱스와 카운트를 조정
-                        paraIndex -= deletedCount;
-                        paraCount -= deletedCount;
-                        findPosition = new FindPosition();
+                        nextCharIndex = findPosition.StartCharIndex + 1;
+                        continue;
                     }
+
+                    string? text = textBuffer.HasNext() ? textBuffer.NextText() : null;
+                    if (text == null)
+                        return SetFieldResult.NotEnoughText;
+
+                    nextCharIndex = ChangeText(paraList, findPosition, text);
                 }
 
                 SetFieldResult result = ForControlSetText.SetFieldText(para.ControlList?.ToList(), fieldType, fieldName, textBuffer);
@@ -325,64 +330,55 @@ namespace HwpLib.Tool.ObjectFinder.ForField
         }
 
         /// <summary>
-        /// 텍스트를 변경한다.
+        /// 텍스트를 변경하고 새 필드 끝 바로 뒤의 문자 인덱스를 반환한다.
         /// </summary>
-        private static bool ChangeText(IParagraphList paraList, FindPosition findPosition, TextBuffer textBuffer, out int deletedCount)
+        private static int ChangeText(IParagraphList paraList, FindPosition findPosition, string text)
         {
-            deletedCount = 0;
+            Para startPara = paraList.GetParagraph(findPosition.StartParaIndex);
+            Para endPara = paraList.GetParagraph(findPosition.EndParaIndex);
+            // 교체하거나 문단을 병합해도 필드 끝 뒤의 문자 수는 유지된다.
+            int trailingCharCount = endPara.Text!.CharList.Count - findPosition.EndCharIndex - 1;
+            int contentStart = findPosition.StartCharIndex + 1;
 
-            string? text = textBuffer.NextText();
-            if (text == null)
+            if (findPosition.StartParaIndex == findPosition.EndParaIndex)
             {
-                return false;
-            }
-
-            if (findPosition.StartParaIndex != findPosition.EndParaIndex)
-            {
-                // 다른 문단인 경우
-                Para startPara = paraList.GetParagraph(findPosition.StartParaIndex);
-                ParaTextSetter.DeleteParaTextFrom(startPara, findPosition.StartCharIndex + 1);
-                startPara.Text?.AddString(text);
-
-                Para endPara = paraList.GetParagraph(findPosition.EndParaIndex);
-                ParaTextSetter.DeleteParaTextTo(endPara, findPosition.EndCharIndex - 1);
-
-                ParaTextSetter.MergeParagraph(startPara, endPara);
-
-                paraList.DeleteParagraph(findPosition.EndParaIndex);
-                deletedCount++;
-
-                if (findPosition.EndParaIndex - findPosition.StartParaIndex >= 2)
-                {
-                    for (int deleteIndex = 0; deleteIndex < findPosition.EndParaIndex - findPosition.StartParaIndex - 1; deleteIndex++)
-                    {
-                        paraList.DeleteParagraph(findPosition.StartParaIndex + 1);
-                        deletedCount++;
-                    }
-                }
+                RemoveControlsInRange(startPara, contentStart, findPosition.EndCharIndex);
+                ParaTextSetter.ChangeText(startPara, contentStart, findPosition.EndCharIndex - 1, text);
             }
             else
             {
-                // 같은 문단인 경우
-                Para para = paraList.GetParagraph(findPosition.StartParaIndex);
-                ParaTextSetter.ChangeText(para, findPosition.StartCharIndex + 1, findPosition.EndCharIndex - 1, text);
+                ParaTextSetter.DeleteParaTextFrom(startPara, contentStart);
+                startPara.Text!.AddString(text);
+                ParaTextSetter.DeleteParaTextTo(endPara, findPosition.EndCharIndex - 1);
+                ParaTextSetter.MergeParagraph(startPara, endPara);
+
+                for (int paraIndex = findPosition.EndParaIndex; paraIndex > findPosition.StartParaIndex; paraIndex--)
+                {
+                    paraList.DeleteParagraph(paraIndex);
+                }
+                startPara.DeleteLineSeg();
             }
 
-            // LineSeg 삭제
-            DeleteLineSeg(paraList, findPosition);
-
-            return true;
+            return startPara.Text!.CharList.Count - trailingCharCount;
         }
 
-        /// <summary>
-        /// 줄 세그먼트를 삭제한다.
-        /// </summary>
-        private static void DeleteLineSeg(IParagraphList paraList, FindPosition findPosition)
+        private static void RemoveControlsInRange(Para para, int startCharIndex, int endCharIndex)
         {
-            int endParaIndex = Math.Min(findPosition.EndParaIndex, paraList.ParagraphCount - 1);
-            for (int paraIndex = findPosition.StartParaIndex; paraIndex <= endParaIndex; paraIndex++)
+            var controls = para.ControlList;
+            if (controls == null) return;
+
+            // 지워지는 확장 제어 문자에 대응하는 컨트롤도 함께 제거한다.
+            var chars = para.Text!.CharList;
+            int controlIndex = 0;
+            for (int charIndex = 0; charIndex < endCharIndex && controlIndex < controls.Count; charIndex++)
             {
-                paraList.GetParagraph(paraIndex).DeleteLineSeg();
+                if (chars[charIndex].Type != HWPCharType.ControlExtend)
+                    continue;
+
+                if (charIndex < startCharIndex)
+                    controlIndex++;
+                else
+                    para.RemoveControlAt(controlIndex);
             }
         }
     }

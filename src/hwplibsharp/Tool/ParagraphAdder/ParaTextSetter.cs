@@ -6,6 +6,7 @@
 using HwpLib.Object.BodyText.Paragraph;
 using HwpLib.Object.BodyText.Paragraph.CharShape;
 using HwpLib.Object.BodyText.Paragraph.Text;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -195,65 +196,18 @@ namespace HwpLib.Tool.ParagraphAdder
         /// </summary>
         public static void DeleteParaTextTo(Paragraph p, int to)
         {
-            int deleteCtrlCount = 0;
-            int deleteCharSize = 0;
+            if (to < 0 || !(p.Text is ParaText text) || text.CharList.Count <= 1)
+                return;
 
-            if (p.Text != null)
+            var charList = text.CharList;
+            // 문단 끝 문자는 남긴다.
+            int deleteCharCount = Math.Min(to, charList.Count - 2) + 1;
+            AdjustParaCharShape(p.CharShape, charList, 0, deleteCharCount, 0);
+            for (int index = 0; index < deleteCharCount; index++)
             {
-                var charList = p.Text!.CharList;
-                for (int charIndex = 0; charIndex < to + 1 && charIndex < charList.Count - 1; charIndex++)
-                {
-                    var hwpChar = charList[charIndex];
-                    if (hwpChar.Type == HWPCharType.ControlExtend)
-                    {
-                        deleteCtrlCount++;
-                    }
-                }
-
-                for (int index = 0; index < to + 1; index++)
-                {
-                    if (charList.Count == 1)
-                    {
-                        break;
-                    }
-                    deleteCharSize += charList[0].CharSize;
-                    p.Text!.RemoveCharAt(0);
-                }
-            }
-
-            if (p.ControlList != null)
-            {
-                //var controlList = p.ControlList!;
-                for (int index = 0; index < deleteCtrlCount; index++)
-                {
+                if (charList[0].Type == HWPCharType.ControlExtend && p.ControlList != null)
                     p.RemoveControlAt(0);
-                }
-            }
-
-            if (p.CharShape != null)
-            {
-                var list = p.CharShape!.PositionShapeIdPairList;
-                var deletings = new List<CharPositionShapeIdPair>();
-
-                foreach (var cpsip in list)
-                {
-                    if (cpsip.Position != 0)
-                    {
-                        if (cpsip.Position < to + 1)
-                        {
-                            deletings.Add(cpsip);
-                        }
-                        else
-                        {
-                            cpsip.Position -= deleteCharSize;
-                        }
-                    }
-                }
-
-                foreach (var cpsip in deletings)
-                {
-                    p.CharShape!.RemoveParaCharShape(cpsip);
-                }
+                text.RemoveCharAt(0);
             }
         }
 
