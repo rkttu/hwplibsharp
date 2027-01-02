@@ -152,6 +152,8 @@ public class FindingAllFieldTest
         Assert.AreEqual("앞 하나[둘] 뒤", first.GetNormalString().TrimEnd('\r'));
         Assert.AreEqual("[셋] ", last.GetNormalString().TrimEnd('\r'));
         Assert.AreEqual(3, section.ParagraphCount);
+        Assert.AreSame(first, section.GetParagraph(1));
+        Assert.AreSame(last, section.GetParagraph(2));
         var trailingShape = first.CharShape!.PositionShapeIdPairList.Last();
         Assert.AreEqual("앞 하나".Length + 8L, trailingShape.Position);
         Assert.AreEqual(1L, trailingShape.ShapeId);
