@@ -299,6 +299,7 @@ namespace HwpLib.Tool.ObjectFinder.ForField
                 if (para == null) continue;
 
                 int nextCharIndex = 0;
+                int nextControlIndex = 0;
                 while (true)
                 {
                     var findPosition = new FindPosition();
@@ -316,10 +317,20 @@ namespace HwpLib.Tool.ObjectFinder.ForField
                     if (text == null)
                         return SetFieldResult.NotEnoughText;
 
-                    nextCharIndex = ChangeText(paraList, findPosition, text);
+                    nextCharIndex = ChangeText(paraList, findPosition, text, out int? mergedControlIndex);
+                    if (mergedControlIndex is int boundary)
+                    {
+                        // 병합 전 시작 문단의 컨트롤을 끝 문단의 필드보다 먼저 처리한다.
+                        var startControls = para.ControlList?.Skip(nextControlIndex).Take(boundary - nextControlIndex).ToList();
+                        if (ForControlSetText.SetFieldText(startControls, fieldType, fieldName, textBuffer) == SetFieldResult.NotEnoughText)
+                            return SetFieldResult.NotEnoughText;
+
+                        nextControlIndex = boundary;
+                    }
                 }
 
-                SetFieldResult result = ForControlSetText.SetFieldText(para.ControlList?.ToList(), fieldType, fieldName, textBuffer);
+                var remainingControls = para.ControlList?.Skip(nextControlIndex).ToList();
+                SetFieldResult result = ForControlSetText.SetFieldText(remainingControls, fieldType, fieldName, textBuffer);
                 if (result == SetFieldResult.NotEnoughText)
                 {
                     return SetFieldResult.NotEnoughText;
@@ -332,8 +343,13 @@ namespace HwpLib.Tool.ObjectFinder.ForField
         /// <summary>
         /// 텍스트를 변경하고 새 필드 끝 바로 뒤의 문자 인덱스를 반환한다.
         /// </summary>
-        private static int ChangeText(IParagraphList paraList, FindPosition findPosition, string text)
+        /// <param name="paraList">문단 리스트</param>
+        /// <param name="findPosition">필드의 시작과 끝 위치</param>
+        /// <param name="text">설정할 텍스트</param>
+        /// <param name="mergedControlIndex">병합할 때 끝 문단의 컨트롤이 시작하는 인덱스</param>
+        private static int ChangeText(IParagraphList paraList, FindPosition findPosition, string text, out int? mergedControlIndex)
         {
+            mergedControlIndex = null;
             Para startPara = paraList.GetParagraph(findPosition.StartParaIndex);
             Para endPara = paraList.GetParagraph(findPosition.EndParaIndex);
             // 교체하거나 문단을 병합해도 필드 끝 뒤의 문자 수는 유지된다.
@@ -348,6 +364,7 @@ namespace HwpLib.Tool.ObjectFinder.ForField
             else
             {
                 ParaTextSetter.DeleteParaTextFrom(startPara, contentStart);
+                mergedControlIndex = startPara.ControlList?.Count ?? 0;
                 startPara.Text!.AddString(text);
                 ParaTextSetter.DeleteParaTextTo(endPara, findPosition.EndCharIndex - 1);
                 ParaTextSetter.MergeParagraph(startPara, endPara);

@@ -159,6 +159,41 @@ public class FindingAllFieldTest
         Assert.AreEqual(1L, trailingShape.ShapeId);
     }
 
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void SetClickHereText_VisitsTableBeforeFieldsInTheMergedParagraphSuffix(bool replaceFollowingField)
+    {
+        var file = BlankFileMaker.Make();
+        var section = file.BodyText.SectionList[0];
+        var first = AddTextParagraph(section);
+        first.Text!.AddExtendCharForTable();
+        var table = (ControlTable)first.AddNewControl(ControlType.Table)!;
+        var cellParagraph = table.AddNewRow().AddNewCell().ParagraphList.AddNewParagraph();
+        cellParagraph.CreateText();
+        AddClickHereField(cellParagraph, ApplicantField, "표 원본");
+
+        StartClickHereField(first, ApplicantField);
+        first.Text.AddString("본문 시작");
+        var end = AddTextParagraph(section);
+        end.Text!.AddString("본문 끝");
+        EndClickHereField(end);
+        AddClickHereField(end, ApplicantField, "후속 원본");
+
+        CollectionAssert.AreEqual(new[] { "본문 시작본문 끝", "표 원본", "후속 원본" },
+            FieldFinder.GetAllClickHereText(file, ApplicantField));
+        List<string> replacements = ["새 본문", "새 표"];
+        if (replaceFollowingField)
+            replacements.Add("새 후속");
+
+        var result = FieldFinder.SetClickHereText(file, ApplicantField, replacements);
+
+        Assert.AreEqual(replaceFollowingField ? SetFieldResult.SetAllText : SetFieldResult.NotEnoughText, result);
+        Assert.AreEqual("[새 표] ", cellParagraph.GetNormalString().TrimEnd('\r'));
+        var expectedText = replaceFollowingField ? "새 본문[새 후속] " : "새 본문[후속 원본] ";
+        Assert.AreEqual(expectedText, first.GetNormalString().TrimEnd('\r'));
+    }
+
     private static HWPFile MakeApplicantFile()
     {
         var file = BlankFileMaker.Make();
